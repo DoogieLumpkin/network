@@ -1,0 +1,240 @@
+{% extends "network/layout.html" %}
+{% load static %}
+
+{% block body %}
+<div class="container">
+    <div class="card mb-3">
+        <div class="card-body">
+            <h2 id="profile-username">{{ profile_user.username }}</h2>
+            <p>Followers: <span id="followers-count">{{ profile_user.followers.count }}</span></p>
+            <p>Following: <span id="following-count">{{ profile_user.following.count }}</span></p>
+            
+            {% if user.is_authenticated and user != profile_user %}
+                <button id="follow-btn" class="btn btn-primary">
+                    {% if user in profile_user.followers.all %}
+                        Unfollow
+                    {% else %}
+                        Follow
+                    {% endif %}
+                </button>
+            {% endif %}
+        </div>
+    </div>
+    
+    <h4>Posts by {{ profile_user.username }}</h4>
+    <div id="posts-container"></div>
+    <div id="pagination" class="mt-3">
+        <button id="prev-page" class="btn btn-secondary" style="display: none;">Previous</button>
+        <button id="next-page" class="btn btn-secondary" style="display: none;">Next</button>
+    </div>
+</div>
+
+<script>
+    const profileUsername = "{{ profile_user.username }}";
+    let currentPage = 1;
+    let totalPages = 1;
+    
+    function getCookie(name) {
+        let value = null;
+        if (document.cookie && document.cookie !== '') {
+            const parts = document.cookie.split(';');
+            for (let i = 0; i < parts.length; i++) {
+                const cookie = parts[i].trim();
+                if (cookie.substring(0, name.length + 1) === (name + '=')) {
+                    value = decodeURIComponent(cookie.substring(name.length + 1));
+                    break;
+                }
+            }
+        }
+        return value;
+    }
+    
+    function loadPosts(page = 1) {
+        fetch('/posts/all/' + profileUsername + '/?page=' + page)
+            .then(response => response.json())
+            .then(data => {
+                const container = document.querySelector('#posts-container');
+                container.innerHTML = '';
+                totalPages = data.total_pages;
+                currentPage = data.page;
+                
+                if (data.posts.length === 0) {
+                    container.innerHTML = '<p>No posts yet.</p>';
+                } else {
+                    for (let i = 0; i < data.posts.length; i++) {
+                        const post = data.posts[i];
+                        const div = document.createElement('div');
+                        div.className = 'card mb-2';
+                        div.setAttribute('data-post-id', post.id);
+                        
+                        let editButton = '';
+                        if (post.user === currentUser) {
+                            editButton = '<button class="edit-btn btn btn-sm btn-outline-secondary ms-2">Edit</button>';
+                        }
+                        
+                        let likeClass = 'like-btn';
+                        let likeText = 'Like';
+                        if (post.liked_by_user) {
+                            likeClass = 'like-btn liked';
+                            likeText = 'Liked';
+                        }
+                        
+                        div.innerHTML = `
+                            <div class="card-body">
+                                <strong>${post.user}</strong>
+                                <p class="post-content mt-2">${post.content}</p>
+                                <p class="text-muted small">${post.timestamp}</p>
+                                <div>
+                                    <button class="${likeClass}" data-id="${post.id}">${likeText}</button>
+                                    <span class="likes-count ms-2">${post.likes} likes</span>
+                                    ${editButton}
+                                </div>
+                            </div>
+                        `;
+                        container.appendChild(div);
+                    }
+                }
+                
+                // pagination buttons
+                const prevBtn = document.querySelector('#prev-page');
+                const nextBtn = document.querySelector('#next-page');
+                
+                if (data.has_previous) {
+                    prevBtn.style.display = 'inline-block';
+                } else {
+                    prevBtn.style.display = 'none';
+                }
+                
+                if (data.has_next) {
+                    nextBtn.style.display = 'inline-block';
+                } else {
+                    nextBtn.style.display = 'none';
+                }
+                
+                // add like buttons
+                const likeBtns = document.querySelectorAll('.like-btn');
+                for (let i = 0; i < likeBtns.length; i++) {
+                    likeBtns[i].onclick = function() {
+                        const postId = this.getAttribute('data-id');
+                        const isLiked = this.textContent === 'Liked';
+                        
+                        fetch('/like/' + postId, {
+                            method: 'PUT',
+                            headers: {
+                                'Content-Type': 'application/json',
+                                'X-CSRFToken': getCookie('csrftoken')
+                            },
+                            body: JSON.stringify({like: !isLiked})
+                        })
+                        .then(response => response.json())
+                        .then(data => {
+                            const span = this.parentElement.querySelector('.likes-count');
+                            span.innerHTML = data.likes + ' likes';
+                            if (this.textContent === 'Like') {
+                                this.textContent = 'Liked';
+                                this.classList.add('liked');
+                            } else {
+                                this.textContent = 'Like';
+                                this.classList.remove('liked');
+                            }
+                        });
+                    }
+                }
+                
+                // add edit buttons
+                const editBtns = document.querySelectorAll('.edit-btn');
+                for (let i = 0; i < editBtns.length; i++) {
+                    editBtns[i].onclick = function() {
+                        const cardBody = this.closest('.card-body');
+                        const contentP = cardBody.querySelector('.post-content');
+                        const oldText = contentP.innerHTML;
+                        const postId = cardBody.closest('.card').getAttribute('data-post-id');
+                        
+                        const textarea = document.createElement('textarea');
+                        textarea.className = 'form-control mb-2';
+                        textarea.value = oldText;
+                        
+                        const saveBtn = document.createElement('button');
+                        saveBtn.className = 'btn btn-sm btn-primary';
+                        saveBtn.textContent = 'Save';
+                        
+                        contentP.innerHTML = '';
+                        contentP.appendChild(textarea);
+                        contentP.appendChild(saveBtn);
+                        
+                        saveBtn.onclick = function() {
+                            const newText = textarea.value;
+                            fetch('/edit_post/' + postId, {
+                                method: 'PUT',
+                                headers: {
+                                    'Content-Type': 'application/json',
+                                    'X-CSRFToken': getCookie('csrftoken')
+                                },
+                                body: JSON.stringify({content: newText})
+                            })
+                            .then(response => response.json())
+                            .then(data => {
+                                if (data.error) {
+                                    alert(data.error);
+                                } else {
+                                    loadPosts(currentPage);
+                                }
+                            });
+                        }
+                    }
+                }
+            });
+    }
+    
+    // follow/unfollow button
+    const followBtn = document.querySelector('#follow-btn');
+    if (followBtn) {
+        followBtn.onclick = function() {
+            const isFollowing = followBtn.textContent === 'Unfollow';
+            fetch('/follow/' + profileUsername, {
+                method: 'PUT',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-CSRFToken': getCookie('csrftoken')
+                },
+                body: JSON.stringify({follow: !isFollowing})
+            })
+            .then(response => response.json())
+            .then(data => {
+                document.querySelector('#followers-count').innerHTML = data.followers_count;
+                if (followBtn.textContent === 'Follow') {
+                    followBtn.textContent = 'Unfollow';
+                } else {
+                    followBtn.textContent = 'Follow';
+                }
+            });
+        }
+    }
+    
+    // pagination click handlers
+    document.querySelector('#prev-page').onclick = function() {
+        if (currentPage > 1) {
+            loadPosts(currentPage - 1);
+        }
+    }
+    
+    document.querySelector('#next-page').onclick = function() {
+        if (currentPage < totalPages) {
+            loadPosts(currentPage + 1);
+        }
+    }
+    
+    // load posts when page opens
+    loadPosts();
+</script>
+
+<script>
+    // currentUser from layout
+    {% if user.is_authenticated %}
+        const currentUser = "{{ user.username }}";
+    {% else %}
+        const currentUser = null;
+    {% endif %}
+</script>
+
+{% endblock %}

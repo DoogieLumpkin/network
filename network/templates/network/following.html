@@ -1,0 +1,136 @@
+{% extends "network/layout.html" %}
+{% load static %}
+
+{% block body %}
+<div class="container">
+    <h2>Following</h2>
+    
+    <div id="posts-container"></div>
+    <div id="pagination" class="mt-3">
+        <button id="prev-page" class="btn btn-secondary" style="display: none;">Previous</button>
+        <button id="next-page" class="btn btn-secondary" style="display: none;">Next</button>
+    </div>
+</div>
+
+<script>
+    let currentPage = 1;
+    let totalPages = 1;
+    
+    function getCookie(name) {
+        let value = null;
+        if (document.cookie && document.cookie !== '') {
+            const parts = document.cookie.split(';');
+            for (let i = 0; i < parts.length; i++) {
+                const cookie = parts[i].trim();
+                if (cookie.substring(0, name.length + 1) === (name + '=')) {
+                    value = decodeURIComponent(cookie.substring(name.length + 1));
+                    break;
+                }
+            }
+        }
+        return value;
+    }
+    
+    function loadPosts(page = 1) {
+        fetch('/following/json?page=' + page)
+            .then(response => response.json())
+            .then(data => {
+                const container = document.querySelector('#posts-container');
+                container.innerHTML = '';
+                totalPages = data.total_pages;
+                currentPage = data.page;
+                
+                if (data.posts.length === 0) {
+                    container.innerHTML = '<p>No posts from users you follow yet. Go follow someone!</p>';
+                    return;
+                }
+                
+                for (let i = 0; i < data.posts.length; i++) {
+                    const post = data.posts[i];
+                    const div = document.createElement('div');
+                    div.className = 'card mb-2';
+                    
+                    div.innerHTML = `
+                        <div class="card-body">
+                            <a href="/profile/${post.user}"><strong>${post.user}</strong></a>
+                            <p class="mt-2">${post.content}</p>
+                            <p class="text-muted small">${post.timestamp}</p>
+                            <div>
+                                <button class="like-btn" data-id="${post.id}">Like</button>
+                                <span class="likes-count ms-2">${post.likes} likes</span>
+                            </div>
+                        </div>
+                    `;
+                    container.appendChild(div);
+                }
+                
+                const prevBtn = document.querySelector('#prev-page');
+                const nextBtn = document.querySelector('#next-page');
+                
+                if (data.has_previous) {
+                    prevBtn.style.display = 'inline-block';
+                } else {
+                    prevBtn.style.display = 'none';
+                }
+                
+                if (data.has_next) {
+                    nextBtn.style.display = 'inline-block';
+                } else {
+                    nextBtn.style.display = 'none';
+                }
+                
+                // like buttons
+                const likeBtns = document.querySelectorAll('.like-btn');
+                for (let i = 0; i < likeBtns.length; i++) {
+                    likeBtns[i].onclick = function(e) {
+                        e.preventDefault();
+                        const postId = this.getAttribute('data-id');
+                        const isLiked = this.textContent === 'Liked';
+                        
+                        fetch('/like/' + postId, {
+                            method: 'PUT',
+                            headers: {
+                                'Content-Type': 'application/json',
+                                'X-CSRFToken': getCookie('csrftoken')
+                            },
+                            body: JSON.stringify({like: !isLiked})
+                        })
+                        .then(response => response.json())
+                        .then(data => {
+                            const span = this.parentElement.querySelector('.likes-count');
+                            span.innerHTML = data.likes + ' likes';
+                            if (this.textContent === 'Like') {
+                                this.textContent = 'Liked';
+                            } else {
+                                this.textContent = 'Like';
+                            }
+                        });
+                    }
+                }
+            });
+    }
+    
+    document.querySelector('#prev-page').onclick = function() {
+        if (currentPage > 1) {
+            loadPosts(currentPage - 1);
+        }
+    }
+    
+    document.querySelector('#next-page').onclick = function() {
+        if (currentPage < totalPages) {
+            loadPosts(currentPage + 1);
+        }
+    }
+    
+    loadPosts();
+</script>
+
+<script>
+    {% if user.is_authenticated %}
+        const currentUser = "{{ user.username }}";
+    {% else %}
+        const currentUser = null;
+    {% endif %}
+</script>
+
+{% endblock %}
